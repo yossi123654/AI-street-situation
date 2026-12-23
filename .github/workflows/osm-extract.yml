@@ -28,7 +28,7 @@ jobs:
       - name: Rebuild data/osm/il.json.gz
         run: node scripts/build-osm-extract.mjs il --pbf="$RUNNER_TEMP/il.osm.pbf" --poly="$RUNNER_TEMP/il.poly"
       - name: Open a pull request if the data changed
-        uses: peter-evans/create-pull-request@v7
+        uses: peter-evans/create-pull-request@v8
         with:
           branch: chore/osm-extract
           commit-message: "Refresh OpenStreetMap extract (data/osm/il.json.gz)"
