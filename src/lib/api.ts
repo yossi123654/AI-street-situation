@@ -4,6 +4,7 @@ import { AppError, badRequest } from "@/lib/errors";
 import { isValidLatLon } from "@/lib/geo";
 import { UpstreamError } from "@/lib/http";
 import { RateLimiter } from "@/lib/rateLimit";
+import { hasErroredSection } from "@/lib/sections";
 import { ThrottleBusyError } from "@/lib/throttle";
 import type { ApiError, LatLon, Locale } from "@/lib/types";
 
@@ -134,11 +135,17 @@ export function parseLabel(value: string | null): string | undefined {
   return label ? label.slice(0, 200) : undefined;
 }
 
-export function json<T>(data: T, init?: { maxAge?: number; status?: number }) {
+/**
+ * JSON response, cacheable by the browser for `maxAge` seconds. A response with
+ * a section that failed with reason "error" is never cacheable, so that a retry
+ * reaches the server.
+ */
+export function json<T extends object>(data: T, init?: { maxAge?: number; status?: number }) {
+  const maxAge = hasErroredSection(data) ? undefined : init?.maxAge;
   return NextResponse.json(data, {
     status: init?.status ?? 200,
     headers: {
-      "Cache-Control": init?.maxAge ? `private, max-age=${init.maxAge}` : "no-store",
+      "Cache-Control": maxAge ? `private, max-age=${maxAge}` : "no-store",
     },
   });
 }

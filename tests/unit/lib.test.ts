@@ -44,6 +44,19 @@ describe("TtlCache", () => {
     await expect(cache.getOrSet("x", 1000, failing)).rejects.toThrow("boom");
     await expect(cache.getOrSet("x", 1000, async () => 1)).resolves.toBe(1);
   });
+
+  it("shares but does not keep values rejected by shouldStore", async () => {
+    const cache = new TtlCache<number>();
+    let next = 0;
+    const compute = vi.fn(async () => ++next);
+    const isEven = (value: number) => value % 2 === 0;
+    const get = () => cache.getOrSet("k", 1000, compute, isEven);
+    expect(await Promise.all([get(), get()])).toEqual([1, 1]);
+    expect(compute).toHaveBeenCalledTimes(1);
+    expect(await get()).toBe(2);
+    expect(await get()).toBe(2);
+    expect(compute).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("geo", () => {

@@ -11,6 +11,7 @@ import {
   nearestVertex,
   sampleIndexes,
 } from "@/lib/routeGeometry";
+import { hasErroredSection } from "@/lib/sections";
 import type {
   Confidence,
   Freshness,
@@ -181,15 +182,20 @@ export class TripService {
     ].join(",");
     // The cached report is shared between users, so it never stores their labels:
     // labels are user input (from the URL) and are attached per request.
-    const bare = await this.reportCache.getOrSet(key, 3 * MINUTE, () =>
-      this.build(
-        { lat: from.lat, lon: from.lon },
-        { lat: to.lat, lon: to.lon },
-        locale,
-        mode,
-        key,
-        isFutureDeparture(departAt) ? departAt : undefined,
-      ),
+    // A report with a failed section is not kept, so refreshing retries it.
+    const bare = await this.reportCache.getOrSet(
+      key,
+      3 * MINUTE,
+      () =>
+        this.build(
+          { lat: from.lat, lon: from.lon },
+          { lat: to.lat, lon: to.lon },
+          locale,
+          mode,
+          key,
+          isFutureDeparture(departAt) ? departAt : undefined,
+        ),
+      (report) => !hasErroredSection(report),
     );
     return {
       ...bare,
