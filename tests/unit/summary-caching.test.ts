@@ -119,3 +119,13 @@ describe.each([
     },
   );
 });
+
+it("does not plan the trip again to look up stops while a source is failing", async () => {
+  restore = withEnv(ENV);
+  const down = new Set(["meteo.example.org"]);
+  mockUpstreams(down);
+  await createSummary().summarizeTrip({ lat: 31, lon: 35 }, { lat: 31.3, lon: 35 }, "en");
+  const hosts = vi.mocked(fetch).mock.calls.map(([url]) => new URL(String(url)).hostname);
+  expect(hosts.filter((host) => host === "meteo.example.org")).toHaveLength(1);
+  expect(hosts.filter((host) => host === "osrm.example.org")).toHaveLength(1);
+});

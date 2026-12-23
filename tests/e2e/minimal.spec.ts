@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { snap } from "./screenshots";
 
 // Server with the out-of-the-box configuration: no API keys at all.
 
@@ -23,8 +22,6 @@ test("works without any API key and says clearly what is missing", async ({ page
 
   await page.locator("#sources summary").click();
   await expect(page.getByTestId("providers")).toContainText("TOMTOM_API_KEY");
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await snap(page, "07-no-keys", { tall: 2150 });
 });
 
 test("summary endpoint reports that AI is not configured", async ({ request }) => {

@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { snap } from "./screenshots";
 
 // Trip planning. The "full" server routes with the (mock) TomTom Routing API,
 // so travel times include traffic and slow sections are marked; the "minimal"
@@ -88,10 +87,7 @@ test.describe("trip planning", () => {
 
     // Attribution for the router.
     await expect(page.getByTestId("sources")).toContainText("TomTom Routing");
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await snap(page, "09-trip-he");
     await page.locator("#trip-weather").scrollIntoViewIfNeeded();
-    await snap(page, "10-trip-he-details", { tall: 2400 });
   });
 
   test("trip links restore, swap works, and English layout", async ({ page }, info) => {
@@ -108,7 +104,6 @@ test.describe("trip planning", () => {
     await page.getByTestId("language-select").selectOption("en");
     await expect(page.getByTestId("trip-overview")).toContainText("Includes live traffic");
     await expect(page.getByTestId("trip-weather")).toContainText("forecast");
-    await snap(page, "11-trip-en");
   });
 
   test("leaving later: predicted traffic, forecast weather, departure in the link", async ({
@@ -137,7 +132,6 @@ test.describe("trip planning", () => {
     );
     // The picker reflects the link.
     await expect(page.getByTestId("depart-later")).toHaveAttribute("aria-pressed", "true");
-    await snap(page, "12-trip-later-he");
 
     // Switching back to "now" re-plans with live traffic.
     await page.getByTestId("depart-now").click();

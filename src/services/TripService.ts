@@ -23,7 +23,6 @@ import type {
   RouteTrafficSample,
   RouteTrafficSection,
   Section,
-  SourceInfo,
   TravelMode,
   TripCamera,
   TripMissingCode,
@@ -33,6 +32,7 @@ import type {
 import { getProvider, getProviders } from "@/providers/registry";
 import { CameraRegistry, toCameraView } from "@/services/CameraRegistry";
 import type { ParkingService } from "@/services/ParkingService";
+import { section, uniqueSources } from "@/services/section";
 
 const MINUTE = 60_000;
 /** Weather samples: one every 10 km, at most 12. */
@@ -50,31 +50,6 @@ const CAMERA_CORRIDOR_M = 300;
 const CAMERA_MAX = 40;
 
 type Endpoint = LatLon & { label?: string };
-
-function uniqueSources(sources: SourceInfo[]): SourceInfo[] {
-  const seen = new Map<string, SourceInfo>();
-  for (const s of sources) if (!seen.has(s.providerId)) seen.set(s.providerId, s);
-  return [...seen.values()];
-}
-
-async function section<T>(
-  kind: string,
-  available: boolean,
-  load: () => Promise<{ data: T; freshness: Freshness; sources: SourceInfo[] } | null>,
-): Promise<Section<T>> {
-  if (!available) return { status: "unavailable", reason: "not_configured" };
-  try {
-    const result = await load();
-    return result ? { status: "ok", ...result } : { status: "unavailable", reason: "no_data" };
-  } catch (error) {
-    console.warn(`[trip] ${kind} failed:`, error);
-    return {
-      status: "unavailable",
-      reason: "error",
-      message: error instanceof Error ? error.message : String(error),
-    };
-  }
-}
 
 /** Up to `max` items picked evenly from an ordered list, always keeping the first and last. */
 export function spreadEvenly<T>(items: T[], max: number): T[] {
@@ -118,7 +93,7 @@ export function etaOffsetAt(route: Route, cumulative: number[], distanceM: numbe
 export function assessTrip(
   report: Pick<
     TripReport,
-    "route" | "weatherAlong" | "trafficAlong" | "incidents" | "stops" | "destinationParking"
+    "route" | "weatherAlong" | "trafficAlong" | "incidents" | "destinationParking"
   >,
 ): { missing: TripMissingCode[]; confidence: Confidence } {
   const missing: TripMissingCode[] = [];
@@ -126,7 +101,6 @@ export function assessTrip(
   if (report.weatherAlong.status !== "ok") missing.push("weather");
   if (report.trafficAlong.status !== "ok") missing.push("traffic");
   if (report.incidents.status !== "ok") missing.push("incidents");
-  if (report.stops.status !== "ok") missing.push("stops");
   if (report.destinationParking.status !== "ok") missing.push("parking");
   const hasTraffic = report.trafficAlong.status === "ok";
   const hasWeather = report.weatherAlong.status === "ok";
@@ -158,20 +132,21 @@ export class TripService {
     return Boolean(getProvider("routing"));
   }
 
-  async plan(
+  /** Validates a trip request and returns its cache key. */
+  private tripKey(
     from: Endpoint,
     to: Endpoint,
     locale: Locale,
-    mode: TravelMode = "car",
+    mode: TravelMode,
     departAt?: Date,
-  ): Promise<TripReport> {
+  ): string {
     const config = getConfig();
     const straightKm = haversineMeters(from, to) / 1000;
     if (straightKm < 0.2) throw badRequest("origin and destination are the same place");
     if (straightKm > config.TRIP_MAX_DISTANCE_KM) {
       throw badRequest(`trips longer than ${config.TRIP_MAX_DISTANCE_KM} km are not supported`);
     }
-    const key = [
+    return [
       roundCoord(from.lat, 3),
       roundCoord(from.lon, 3),
       roundCoord(to.lat, 3),
@@ -180,6 +155,16 @@ export class TripService {
       locale,
       departureKey(departAt),
     ].join(",");
+  }
+
+  async plan(
+    from: Endpoint,
+    to: Endpoint,
+    locale: Locale,
+    mode: TravelMode = "car",
+    departAt?: Date,
+  ): Promise<TripReport> {
+    const key = this.tripKey(from, to, locale, mode, departAt);
     // The cached report is shared between users, so it never stores their labels:
     // labels are user input (from the URL) and are attached per request.
     // A report with a failed section is not kept, so refreshing retries it.
@@ -204,19 +189,17 @@ export class TripService {
     };
   }
 
-  private async build(
+  /** The route itself, cached apart from the report. */
+  private route(
     from: Endpoint,
     to: Endpoint,
     locale: Locale,
     mode: TravelMode,
     key: string,
-    /** Set only for departures more than a few minutes ahead. */
     departAt?: Date,
-  ): Promise<TripReport> {
-    const departureIsNow = !departAt;
-    const departureTime = departAt ?? new Date();
+  ): Promise<Section<Route>> {
     const routing = getProvider("routing");
-    const route = await section<Route>("route", Boolean(routing), async () => {
+    return section<Route>("trip route", Boolean(routing), async () => {
       // Traffic-aware routes change quickly; free-flow routes can be cached longer.
       const data = await this.routeCache.getOrSet(
         `${routing!.def.id}:${key}`,
@@ -230,6 +213,20 @@ export class TripService {
         sources: [data.source],
       };
     });
+  }
+
+  private async build(
+    from: Endpoint,
+    to: Endpoint,
+    locale: Locale,
+    mode: TravelMode,
+    key: string,
+    /** Set only for departures more than a few minutes ahead. */
+    departAt?: Date,
+  ): Promise<TripReport> {
+    const departureIsNow = !departAt;
+    const departureTime = departAt ?? new Date();
+    const route = await this.route(from, to, locale, mode, key, departAt);
 
     if (route.status !== "ok") {
       const base = {
@@ -237,7 +234,6 @@ export class TripService {
         weatherAlong: { status: "unavailable", reason: "no_data" } as const,
         trafficAlong: { status: "unavailable", reason: "no_data" } as const,
         incidents: { status: "unavailable", reason: "no_data" } as const,
-        stops: { status: "unavailable", reason: "no_data" } as const,
         destinationParking: { status: "unavailable", reason: "no_data" } as const,
         cameras: { status: "unavailable", reason: "no_data" } as const,
       };
@@ -269,16 +265,12 @@ export class TripService {
       this.parking.find(to, getConfig().PARKING_SEARCH_RADIUS_M),
       this.camerasAlong(r, cumulative),
     ]);
-    const stops: Section<TripStop[]> = getProvider("stops")
-      ? { status: "unavailable", reason: "no_data" }
-      : { status: "unavailable", reason: "not_configured" };
 
     const base = {
       route,
       weatherAlong,
       trafficAlong,
       incidents,
-      stops,
       destinationParking,
       cameras,
     };
@@ -296,7 +288,7 @@ export class TripService {
 
   /** Cameras within a short distance of the route line, ordered along it. */
   private camerasAlong(route: Route, cumulative: number[]) {
-    return section<TripCamera[]>("cameras", true, async () => {
+    return section<TripCamera[]>("trip cameras", true, async () => {
       const line = route.geometry;
       const { cameras } = await this.cameraRegistry.listAll(lineBounds(line, CAMERA_CORRIDOR_M));
       const near = cameras.flatMap((camera) => {
@@ -352,7 +344,7 @@ export class TripService {
   ) {
     const weather = getProvider("weather");
     const supported = Boolean(weather?.instance.forecastAt);
-    return section<RoutePointWeather[]>("weather", supported, async () => {
+    return section<RoutePointWeather[]>("trip weather", supported, async () => {
       const indexes = sampleIndexes(cumulative, { everyM: WEATHER_EVERY_M, max: WEATHER_MAX });
       const samples = indexes.map(pointAt);
       const forecasts = await weather!.instance.forecastAt!(
@@ -422,7 +414,7 @@ export class TripService {
       });
     }
     return section<{ sections: RouteTrafficSection[]; samples: RouteTrafficSample[] }>(
-      "traffic",
+      "trip traffic",
       available,
       async () => {
         if (route.trafficAware) {
@@ -485,7 +477,7 @@ export class TripService {
     departure: Date,
   ) {
     const providers = getProviders("incidents");
-    return section<Incident[]>("incidents", providers.length > 0, async () => {
+    return section<Incident[]>("trip incidents", providers.length > 0, async () => {
       const indexes = sampleIndexes(cumulative, {
         everyM: INCIDENT_SAMPLE_RADIUS_M * 1.5,
         max: INCIDENT_SAMPLE_MAX,
@@ -547,12 +539,25 @@ export class TripService {
     mode: TravelMode = "car",
     departAt?: Date,
   ): Promise<Section<TripStop[]>> {
-    const report = await this.plan(from, to, locale, mode, departAt);
-    if (report.route.status !== "ok") return { status: "unavailable", reason: "no_data" };
-    const route = report.route.data;
+    // Only the route is needed: rebuilding the whole report here would repeat
+    // its weather and traffic calls whenever a source is failing.
+    const planned = await this.route(
+      { lat: from.lat, lon: from.lon },
+      { lat: to.lat, lon: to.lon },
+      locale,
+      mode,
+      this.tripKey(from, to, locale, mode, departAt),
+      isFutureDeparture(departAt) ? departAt : undefined,
+    );
+    if (planned.status !== "ok") {
+      // Pass a routing failure on as an error, so it is retried rather than cached.
+      const failed = planned.reason === "error";
+      return { status: "unavailable", reason: failed ? "error" : "no_data" };
+    }
+    const route = planned.data;
     const key = `${roundCoord(from.lat, 3)},${roundCoord(from.lon, 3)}:${roundCoord(to.lat, 3)},${roundCoord(to.lon, 3)}:${mode}`;
     const provider = getProvider("stops");
-    return section<TripStop[]>("stops", Boolean(provider), async () => {
+    return section<TripStop[]>("trip stops", Boolean(provider), async () => {
       const data = await this.stopsCache.getOrSet(
         `${provider!.def.id}:${key}`,
         24 * 60 * MINUTE,

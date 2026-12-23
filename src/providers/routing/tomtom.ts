@@ -110,8 +110,8 @@ export const tomtomRouting: ProviderDefinition<"routing"> = {
   isEnabled: (config) => Boolean(config.TOMTOM_API_KEY),
   create(config) {
     return {
-      async route(from, to, mode, locale, options = {}) {
-        void mode; // only "car" is supported today
+      // The travel mode is unused: "car" is the only one so far.
+      async route(from, to, _mode, locale, options = {}) {
         const locations = `${from.lat.toFixed(6)},${from.lon.toFixed(6)}:${to.lat.toFixed(6)},${to.lon.toFixed(6)}`;
         const url = buildUrl(config.TOMTOM_URL, `routing/1/calculateRoute/${locations}/json`, {
           key: config.TOMTOM_API_KEY,

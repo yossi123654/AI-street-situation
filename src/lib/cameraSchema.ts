@@ -158,4 +158,3 @@ export function cameraFileSchema(options: { allowInsecureUrls?: boolean } = {}) 
 }
 
 export type CameraEntry = z.infer<ReturnType<typeof cameraEntrySchema>>;
-export type CameraFile = z.infer<ReturnType<typeof cameraFileSchema>>;
