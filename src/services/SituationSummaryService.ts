@@ -2,6 +2,7 @@ import { TtlCache } from "@/lib/cache";
 import { notConfigured } from "@/lib/errors";
 import { roundCoord } from "@/lib/geo";
 import { getConfig } from "@/lib/config";
+import { hasErroredSection } from "@/lib/sections";
 import type {
   AiSummary,
   LatLon,
@@ -268,7 +269,10 @@ export class SituationSummaryService {
     if (!this.trip) throw notConfigured("trip planning is not available");
     const bucket = Math.floor(Date.now() / (5 * 60_000));
     const key = `trip:${provider.def.id}:${locale}:${roundCoord(from.lat, 3)},${roundCoord(from.lon, 3)}:${roundCoord(to.lat, 3)},${roundCoord(to.lon, 3)}:${bucket}:${departureKey(departAt)}`;
-    return this.cache.getOrSet(key, 5 * 60_000, async () => {
+    // A text written while a source was failing is not kept: it would go on
+    // calling the data missing after the source recovers.
+    let complete = true;
+    const compute = async (): Promise<AiSummary> => {
       const [fromLabel, toLabel] = await Promise.all([
         this.trustedLabel(from, locale),
         this.trustedLabel(to, locale),
@@ -280,6 +284,7 @@ export class SituationSummaryService {
         "car",
         departAt,
       );
+      complete = !hasErroredSection(report);
       const facts = buildTripFacts(report);
       const text = await provider.instance.complete({
         system: tripSummarySystemPrompt(locale),
@@ -291,7 +296,8 @@ export class SituationSummaryService {
         generatedAt: new Date().toISOString(),
         cameraAnalyses: [],
       };
-    });
+    };
+    return this.cache.getOrSet(key, 5 * 60_000, compute, () => complete);
   }
 
   async summarize(point: LatLon, locale: Locale): Promise<AiSummary> {
@@ -300,13 +306,17 @@ export class SituationSummaryService {
     // Bucket by 5 minutes so repeated requests within a short window are free.
     const bucket = Math.floor(Date.now() / (5 * 60_000));
     const key = `${provider.def.id}:${locale}:${roundCoord(point.lat, 3)},${roundCoord(point.lon, 3)}:${bucket}`;
-    return this.cache.getOrSet(key, 5 * 60_000, async () => {
+    // A text written while a source was failing is not kept: it would go on
+    // calling the data missing after the source recovers.
+    let complete = true;
+    const compute = async (): Promise<AiSummary> => {
       const radiusM = getConfig().PARKING_SEARCH_RADIUS_M;
       const label = await this.trustedLabel(point, locale);
       const [report, parkingSection] = await Promise.all([
         this.situation.report(point, locale, label),
         this.parking?.find(point, radiusM),
       ]);
+      complete = !hasErroredSection({ ...report, parking: parkingSection });
       const analyses: VisionAnalysis[] = [];
       if (report.cameras.status === "ok") {
         const candidate = report.cameras.data.find(
@@ -336,6 +346,7 @@ export class SituationSummaryService {
         generatedAt: new Date().toISOString(),
         cameraAnalyses: analyses,
       };
-    });
+    };
+    return this.cache.getOrSet(key, 5 * 60_000, compute, () => complete);
   }
 }
