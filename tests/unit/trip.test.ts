@@ -484,6 +484,65 @@ describe("TripService.plan", () => {
     expect(getProvider("routing")?.def.id).toBe("osrm");
   });
 
+  it("retries a failed section on the next plan, then keeps the complete report", async () => {
+    restore = withEnv({
+      OSRM_URL: "https://osrm.example.org/routed-car",
+      OPEN_METEO_URL: "https://meteo.example.org",
+      PARKING_ENABLED: "false",
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const calls = { route: 0, weather: 0 };
+    mockFetch((url) => {
+      if (url.hostname === "osrm.example.org") {
+        calls.route++;
+        return jsonResponse({
+          code: "Ok",
+          routes: [
+            {
+              distance: 33_000,
+              duration: 1800,
+              geometry: { type: "LineString", coordinates: line.map(([lat, lon]) => [lon, lat]) },
+              legs: [{ steps: [] }],
+            },
+          ],
+        });
+      }
+      if (url.hostname === "meteo.example.org") {
+        calls.weather++;
+        if (calls.weather === 1) return new Response("down", { status: 503 });
+        const n = url.searchParams.get("latitude")!.split(",").length;
+        const t = new Date().toISOString().slice(0, 16);
+        return jsonResponse(
+          Array.from({ length: n }, () => ({
+            current: { time: t, temperature_2m: 20, weather_code: 0, is_day: 1 },
+            hourly: { time: [t], temperature_2m: [20], weather_code: [0], is_day: [1] },
+          })),
+        );
+      }
+      throw new Error(`unexpected ${url.href}`);
+    });
+    const service = new TripService(new ParkingService());
+    const plan = () => service.plan({ lat: 31, lon: 35 }, { lat: 31.3, lon: 35 }, "en");
+
+    // Concurrent requests still share one computation, even when it fails.
+    const [first, shared] = await Promise.all([plan(), plan()]);
+    expect(first.weatherAlong).toMatchObject({ status: "unavailable", reason: "error" });
+    expect(shared.generatedAt).toBe(first.generatedAt);
+    expect(calls).toEqual({ route: 1, weather: 1 });
+
+    const second = await plan();
+    expect(second.weatherAlong.status).toBe("ok");
+    expect(second.missing).not.toContain("weather");
+    // The route has its own cache, so the retry does not fetch it again.
+    expect(calls).toEqual({ route: 1, weather: 2 });
+
+    // Unconfigured traffic and parking do not stop the report from being cached.
+    expect(second.trafficAlong).toEqual({ status: "unavailable", reason: "not_configured" });
+    await plan();
+    expect(calls).toEqual({ route: 1, weather: 2 });
+    warn.mockRestore();
+  });
+
   it("prefers TomTom routing when keyed, unless ROUTING_PROVIDER says otherwise", () => {
     restore = withEnv({ TOMTOM_API_KEY: "k" });
     expect(getProvider("routing")?.def.id).toBe("tomtom");

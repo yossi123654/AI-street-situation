@@ -11,6 +11,7 @@ import {
   nearestVertex,
   sampleIndexes,
 } from "@/lib/routeGeometry";
+import { hasErroredSection } from "@/lib/sections";
 import type {
   Confidence,
   Freshness,
@@ -131,20 +132,21 @@ export class TripService {
     return Boolean(getProvider("routing"));
   }
 
-  async plan(
+  /** Validates a trip request and returns its cache key. */
+  private tripKey(
     from: Endpoint,
     to: Endpoint,
     locale: Locale,
-    mode: TravelMode = "car",
+    mode: TravelMode,
     departAt?: Date,
-  ): Promise<TripReport> {
+  ): string {
     const config = getConfig();
     const straightKm = haversineMeters(from, to) / 1000;
     if (straightKm < 0.2) throw badRequest("origin and destination are the same place");
     if (straightKm > config.TRIP_MAX_DISTANCE_KM) {
       throw badRequest(`trips longer than ${config.TRIP_MAX_DISTANCE_KM} km are not supported`);
     }
-    const key = [
+    return [
       roundCoord(from.lat, 3),
       roundCoord(from.lon, 3),
       roundCoord(to.lat, 3),
@@ -153,17 +155,32 @@ export class TripService {
       locale,
       departureKey(departAt),
     ].join(",");
+  }
+
+  async plan(
+    from: Endpoint,
+    to: Endpoint,
+    locale: Locale,
+    mode: TravelMode = "car",
+    departAt?: Date,
+  ): Promise<TripReport> {
+    const key = this.tripKey(from, to, locale, mode, departAt);
     // The cached report is shared between users, so it never stores their labels:
     // labels are user input (from the URL) and are attached per request.
-    const bare = await this.reportCache.getOrSet(key, 3 * MINUTE, () =>
-      this.build(
-        { lat: from.lat, lon: from.lon },
-        { lat: to.lat, lon: to.lon },
-        locale,
-        mode,
-        key,
-        isFutureDeparture(departAt) ? departAt : undefined,
-      ),
+    // A report with a failed section is not kept, so refreshing retries it.
+    const bare = await this.reportCache.getOrSet(
+      key,
+      3 * MINUTE,
+      () =>
+        this.build(
+          { lat: from.lat, lon: from.lon },
+          { lat: to.lat, lon: to.lon },
+          locale,
+          mode,
+          key,
+          isFutureDeparture(departAt) ? departAt : undefined,
+        ),
+      (report) => !hasErroredSection(report),
     );
     return {
       ...bare,
@@ -172,19 +189,17 @@ export class TripService {
     };
   }
 
-  private async build(
+  /** The route itself, cached apart from the report. */
+  private route(
     from: Endpoint,
     to: Endpoint,
     locale: Locale,
     mode: TravelMode,
     key: string,
-    /** Set only for departures more than a few minutes ahead. */
     departAt?: Date,
-  ): Promise<TripReport> {
-    const departureIsNow = !departAt;
-    const departureTime = departAt ?? new Date();
+  ): Promise<Section<Route>> {
     const routing = getProvider("routing");
-    const route = await section<Route>("trip route", Boolean(routing), async () => {
+    return section<Route>("trip route", Boolean(routing), async () => {
       // Traffic-aware routes change quickly; free-flow routes can be cached longer.
       const data = await this.routeCache.getOrSet(
         `${routing!.def.id}:${key}`,
@@ -198,6 +213,20 @@ export class TripService {
         sources: [data.source],
       };
     });
+  }
+
+  private async build(
+    from: Endpoint,
+    to: Endpoint,
+    locale: Locale,
+    mode: TravelMode,
+    key: string,
+    /** Set only for departures more than a few minutes ahead. */
+    departAt?: Date,
+  ): Promise<TripReport> {
+    const departureIsNow = !departAt;
+    const departureTime = departAt ?? new Date();
+    const route = await this.route(from, to, locale, mode, key, departAt);
 
     if (route.status !== "ok") {
       const base = {
@@ -510,9 +539,22 @@ export class TripService {
     mode: TravelMode = "car",
     departAt?: Date,
   ): Promise<Section<TripStop[]>> {
-    const report = await this.plan(from, to, locale, mode, departAt);
-    if (report.route.status !== "ok") return { status: "unavailable", reason: "no_data" };
-    const route = report.route.data;
+    // Only the route is needed: rebuilding the whole report here would repeat
+    // its weather and traffic calls whenever a source is failing.
+    const planned = await this.route(
+      { lat: from.lat, lon: from.lon },
+      { lat: to.lat, lon: to.lon },
+      locale,
+      mode,
+      this.tripKey(from, to, locale, mode, departAt),
+      isFutureDeparture(departAt) ? departAt : undefined,
+    );
+    if (planned.status !== "ok") {
+      // Pass a routing failure on as an error, so it is retried rather than cached.
+      const failed = planned.reason === "error";
+      return { status: "unavailable", reason: failed ? "error" : "no_data" };
+    }
+    const route = planned.data;
     const key = `${roundCoord(from.lat, 3)},${roundCoord(from.lon, 3)}:${roundCoord(to.lat, 3)},${roundCoord(to.lon, 3)}:${mode}`;
     const provider = getProvider("stops");
     return section<TripStop[]>("trip stops", Boolean(provider), async () => {

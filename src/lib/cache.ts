@@ -51,16 +51,22 @@ export class TtlCache<V> {
 
   /**
    * Returns the cached value or computes it. Concurrent callers for the same
-   * key share one computation. Failures are not cached.
+   * key share one computation. Failures are not cached, and neither are values
+   * rejected by `shouldStore` (callers already waiting still receive them).
    */
-  async getOrSet(key: string, ttlMs: number, compute: () => Promise<V>): Promise<V> {
+  async getOrSet(
+    key: string,
+    ttlMs: number,
+    compute: () => Promise<V>,
+    shouldStore: (value: V) => boolean = () => true,
+  ): Promise<V> {
     const hit = this.get(key);
     if (hit !== undefined) return hit;
     const pending = this.inFlight.get(key);
     if (pending) return pending;
     const promise = compute()
       .then((value) => {
-        this.set(key, value, ttlMs);
+        if (shouldStore(value)) this.set(key, value, ttlMs);
         return value;
       })
       .finally(() => this.inFlight.delete(key));
