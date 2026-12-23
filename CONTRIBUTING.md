@@ -35,6 +35,13 @@ npm run build && npm run test:e2e   # end-to-end tests (needs Playwright's Chrom
 
 CI runs the same steps on every pull request, plus a Docker build.
 
+New here? [docs/architecture.md](docs/architecture.md) shows how the code is
+organised.
+
+README screenshots use real data. To refresh them, start the app
+(`npm run build && npm start`) and run `npm run screenshots` in another
+terminal.
+
 ## Guidelines
 
 - **Keep providers swappable.** UI and services never call upstream APIs
