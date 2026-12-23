@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CamerasCard } from "@/components/CamerasCard";
 import { Header } from "@/components/Header";
-import { HomeDashboard } from "@/components/HomeDashboard";
+import { HomeDashboard } from "@/components/home/HomeDashboard";
 import { IncidentsCard } from "@/components/IncidentsCard";
 import { ParkingCard } from "@/components/ParkingCard";
 import { PhotosCard } from "@/components/PhotosCard";
@@ -13,11 +13,13 @@ import { SearchBar } from "@/components/SearchBar";
 import { SourcesPanel } from "@/components/SourcesPanel";
 import { SummaryCard, type SummaryState } from "@/components/SummaryCard";
 import { TrafficCard } from "@/components/TrafficCard";
-import { TripSearch, type TripEndpoint } from "@/components/TripSearch";
-import { TripDetails, TripOverviewCard } from "@/components/TripView";
+import { TripSearch, type TripEndpoint } from "@/components/trip/TripSearch";
+import { TripDetails } from "@/components/trip/TripDetails";
+import { TripEmptyState } from "@/components/trip/TripEmptyState";
+import { TripOverviewCard } from "@/components/trip/TripOverviewCard";
 import { usePhotos } from "@/components/usePhotos";
 import { Notice, Skeleton, Spinner, cx } from "@/components/ui";
-import { useTripData, type TripSelection } from "@/components/useTripData";
+import { useTripData, type TripSelection } from "@/components/trip/useTripData";
 import { WeatherCard } from "@/components/WeatherCard";
 import { I18nProvider, useI18n } from "@/i18n/I18nProvider";
 import { ApiRequestError, apiGet } from "@/lib/apiClient";
@@ -429,7 +431,7 @@ function AppInner({
         >
           {mode === "trip" ? (
             !trip ? (
-              <EmptyState trip />
+              <TripEmptyState />
             ) : (
               <>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -478,11 +480,7 @@ function AppInner({
                     </button>
                   </Notice>
                 ) : null}
-                <TripOverviewCard
-                  report={tripReport}
-                  summary={tripData.summary}
-                  parkingRadiusM={parkingRadiusM}
-                />
+                <TripOverviewCard report={tripReport} summary={tripData.summary} />
                 <TripDetails
                   report={tripReport}
                   stops={tripData.stops}
@@ -632,25 +630,6 @@ function AppInner({
           <CodeIcon /> AI Street Situation · MIT License
         </a>
       </footer>
-    </div>
-  );
-}
-
-function EmptyState({ trip = false }: { trip?: boolean }) {
-  const { t } = useI18n();
-  return (
-    <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-slate-700 dark:bg-slate-900">
-      {trip ? (
-        <RouteIcon className="mx-auto mb-3 text-4xl text-brand-500" />
-      ) : (
-        <PinIcon className="mx-auto mb-3 text-4xl text-brand-500" />
-      )}
-      <h2 className="mb-2 text-lg font-semibold">
-        {trip ? t("empty.tripTitle") : t("empty.title")}
-      </h2>
-      <p className="mx-auto max-w-prose text-sm text-slate-600 dark:text-slate-400">
-        {trip ? t("empty.tripBody") : t("empty.body")}
-      </p>
     </div>
   );
 }

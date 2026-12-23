@@ -9,7 +9,6 @@ import type {
   LatLon,
   Locale,
   MissingCode,
-  Section,
   SituationReport,
   SourceInfo,
   TrafficFlow,
@@ -17,38 +16,12 @@ import type {
 } from "@/lib/types";
 import { getProvider, getProviders } from "@/providers/registry";
 import type { CameraRegistry } from "@/services/CameraRegistry";
+import { section, uniqueSources } from "@/services/section";
 
 const MINUTE = 60_000;
 /** Radius used for incidents and traffic flow around the selected point. */
 const INCIDENT_RADIUS_M = 2000;
 const FLOW_RADIUS_M = 500;
-
-function uniqueSources(sources: SourceInfo[]): SourceInfo[] {
-  const seen = new Map<string, SourceInfo>();
-  for (const source of sources)
-    if (!seen.has(source.providerId)) seen.set(source.providerId, source);
-  return [...seen.values()];
-}
-
-async function section<T>(
-  kind: string,
-  available: boolean,
-  /** Resolves to null when the provider answered but had no data for this place. */
-  load: () => Promise<{ data: T; freshness: Freshness; sources: SourceInfo[] } | null>,
-): Promise<Section<T>> {
-  if (!available) return { status: "unavailable", reason: "not_configured" };
-  try {
-    const result = await load();
-    return result ? { status: "ok", ...result } : { status: "unavailable", reason: "no_data" };
-  } catch (error) {
-    console.warn(`[situation] ${kind} failed:`, error);
-    return {
-      status: "unavailable",
-      reason: "error",
-      message: error instanceof Error ? error.message : String(error),
-    };
-  }
-}
 
 /** Derives the "missing data" list and an overall confidence level. */
 export function assessReport(
@@ -89,7 +62,7 @@ export class SituationService {
     const key3 = `${roundCoord(point.lat, 3)},${roundCoord(point.lon, 3)}`;
 
     const [weather, traffic, incidents, cameras] = await Promise.all([
-      section<WeatherData>("weather", Boolean(weatherProvider), async () => {
+      section<WeatherData>("situation weather", Boolean(weatherProvider), async () => {
         const data = await this.weatherCache.getOrSet(
           `${weatherProvider!.def.id}:${key3}`,
           10 * MINUTE,
@@ -101,7 +74,7 @@ export class SituationService {
           sources: [data.source],
         };
       }),
-      section<TrafficFlow[]>("traffic", Boolean(trafficProvider), async () => {
+      section<TrafficFlow[]>("situation traffic", Boolean(trafficProvider), async () => {
         const data = await this.trafficCache.getOrSet(
           `${trafficProvider!.def.id}:${key3}`,
           2 * MINUTE,
@@ -114,7 +87,7 @@ export class SituationService {
           sources: uniqueSources(data.map((f) => f.source)),
         };
       }),
-      section<Incident[]>("incidents", incidentProviders.length > 0, async () => {
+      section<Incident[]>("situation incidents", incidentProviders.length > 0, async () => {
         // Incidents are merged from every configured source (e.g. TomTom + open WZDx feeds).
         const results = await Promise.allSettled(
           incidentProviders.map(({ def, instance }) =>
@@ -162,7 +135,7 @@ export class SituationService {
           sources: uniqueSources(sources),
         };
       }),
-      section("cameras", true, async () => {
+      section("situation cameras", true, async () => {
         const { cameras: near } = await this.cameras.findNear(point, config.CAMERA_SEARCH_RADIUS_M);
         const sources = uniqueSources(
           near.map((camera) => ({

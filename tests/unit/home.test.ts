@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getConfig } from "@/lib/config";
+import { roundToArea } from "@/lib/geo";
 import { areaForTimeZone } from "@/lib/timezoneAreas";
 import type { Camera } from "@/lib/types";
 import { openMeteo, withOffset } from "@/providers/weather/openMeteo";
-import { AreaService, roundToArea } from "@/services/AreaService";
+import { AreaService } from "@/services/AreaService";
 import type { CameraRegistry } from "@/services/CameraRegistry";
 import { toCameraView } from "@/services/CameraRegistry";
 import { jsonResponse, mockFetch, withEnv } from "./helpers";

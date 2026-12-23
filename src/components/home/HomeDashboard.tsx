@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import {
   CameraIcon,
   CodeIcon,
@@ -9,114 +9,17 @@ import {
   RouteIcon,
   SparkIcon,
 } from "@/components/icons";
+import { useHomeArea } from "@/components/home/useHomeArea";
 import { Skeleton, Spinner, cx } from "@/components/ui";
 import { usePhotos } from "@/components/usePhotos";
 import { useI18n } from "@/i18n/I18nProvider";
 import { apiGet } from "@/lib/apiClient";
-import { areaForTimeZone, browserTimeZone } from "@/lib/timezoneAreas";
-import type { AreaSummary, CameraView, LatLon, Place, ProviderStatus } from "@/lib/types";
+import { roundToArea } from "@/lib/geo";
+import type { AreaSummary, CameraView, LatLon, ProviderStatus } from "@/lib/types";
 import { describeWeatherCode } from "@/lib/weatherCodes";
 
-type AreaSource = "precise" | "timezone" | "default";
-
-interface HomeArea extends LatLon {
-  source: AreaSource;
-  label?: string;
-}
-
-const noopSubscribe = () => () => undefined;
 /** The home point is rounded to ~1 km, so photos are searched a little wider. */
 const HOME_PHOTO_RADIUS_M = 1000;
-/** Rounds to ~1 km: the home page never sends a more precise location. */
-const round2 = (value: number) => Math.round(value * 100) / 100;
-
-/**
- * Where "your area" is: the precise location when the visitor has already
- * allowed it (or asks for it), otherwise a city picked from the browser's
- * time zone, otherwise the map's default centre. Never prompts on its own.
- */
-function useHomeArea(defaultCenter: [number, number]) {
-  const { locale } = useI18n();
-  const timeZone = useSyncExternalStore(noopSubscribe, browserTimeZone, () => undefined);
-  const [precise, setPrecise] = useState<LatLon | null>(null);
-  const [preciseLabel, setPreciseLabel] = useState<string | undefined>(undefined);
-  const [locating, setLocating] = useState(false);
-  const [geoError, setGeoError] = useState(false);
-
-  const locate = () => {
-    if (!("geolocation" in navigator)) {
-      setGeoError(true);
-      return;
-    }
-    setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setLocating(false);
-        setGeoError(false);
-        setPrecise({
-          lat: round2(position.coords.latitude),
-          lon: round2(position.coords.longitude),
-        });
-      },
-      () => {
-        setLocating(false);
-        setGeoError(true);
-      },
-      { enableHighAccuracy: false, timeout: 10_000, maximumAge: 10 * 60_000 },
-    );
-  };
-
-  // Use the precise location only when permission was already granted earlier.
-  useEffect(() => {
-    let cancelled = false;
-    navigator.permissions
-      ?.query({ name: "geolocation" as PermissionName })
-      .then((status) => {
-        if (cancelled || status.state !== "granted") return;
-        navigator.geolocation.getCurrentPosition(
-          (position) => {
-            if (cancelled) return;
-            setPrecise({
-              lat: round2(position.coords.latitude),
-              lon: round2(position.coords.longitude),
-            });
-          },
-          () => undefined,
-          { enableHighAccuracy: false, timeout: 10_000, maximumAge: 10 * 60_000 },
-        );
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // A readable name for the precise location (rounded to ~1 km).
-  useEffect(() => {
-    if (!precise) return;
-    const controller = new AbortController();
-    apiGet<{ place: Place | null }>(
-      `/api/reverse?lat=${precise.lat}&lon=${precise.lon}&lang=${locale}`,
-      { signal: controller.signal },
-    )
-      .then(({ place }) => setPreciseLabel(place?.label))
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, [precise, locale]);
-
-  const zoneArea = areaForTimeZone(timeZone);
-  const area: HomeArea = precise
-    ? { ...precise, source: "precise", label: preciseLabel }
-    : zoneArea
-      ? {
-          lat: zoneArea.lat,
-          lon: zoneArea.lon,
-          source: "timezone",
-          label: `${zoneArea.city[locale]}, ${zoneArea.region[locale]}`,
-        }
-      : { lat: defaultCenter[0], lon: defaultCenter[1], source: "default" };
-  return { area, locate, locating, geoError };
-}
 
 function useAreaSummary(point: LatLon) {
   const key = `${point.lat},${point.lon}`;
@@ -175,7 +78,7 @@ export function HomeDashboard({
 }) {
   const { t, locale, formatDistance, formatNumber, formatRelative } = useI18n();
   const { area, locate, locating, geoError } = useHomeArea(defaultCenter);
-  const point = { lat: round2(area.lat), lon: round2(area.lon) };
+  const point = roundToArea(area);
   const summary = useAreaSummary(point);
   useEffect(() => {
     onAreaChange?.({ lat: point.lat, lon: point.lon });
