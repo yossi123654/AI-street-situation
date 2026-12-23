@@ -342,7 +342,6 @@
       "weather": "No weather along the route",
       "traffic": "No live traffic",
       "incidents": "No incident data",
-      "stops": "No stops data",
       "parking": "No parking data at the destination"
     },
     "examples": "Try:",

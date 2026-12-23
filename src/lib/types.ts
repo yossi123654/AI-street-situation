@@ -255,7 +255,6 @@ export interface TripReport {
   /** Either the router's own traffic sections or sampled flow; `null` data when neither applies. */
   trafficAlong: Section<{ sections: RouteTrafficSection[]; samples: RouteTrafficSample[] }>;
   incidents: Section<Incident[]>;
-  stops: Section<TripStop[]>;
   destinationParking: Section<ParkingFacility[]>;
   /** Cameras close to the route, in the order the traveller passes them. */
   cameras: Section<TripCamera[]>;
@@ -263,7 +262,7 @@ export interface TripReport {
   confidence: Confidence;
 }
 
-export type TripMissingCode = "route" | "weather" | "traffic" | "incidents" | "stops" | "parking";
+export type TripMissingCode = "route" | "weather" | "traffic" | "incidents" | "parking";
 
 export type Permission = true | false | "unknown";
 

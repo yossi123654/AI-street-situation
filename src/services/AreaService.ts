@@ -1,13 +1,7 @@
 import { TtlCache } from "@/lib/cache";
 import { freshnessOf } from "@/lib/freshness";
 import { roundToArea } from "@/lib/geo";
-import type {
-  AreaSummary,
-  DailyOutlook,
-  Freshness,
-  LatLon,
-  WeatherData,
-} from "@/lib/types";
+import type { AreaSummary, DailyOutlook, Freshness, LatLon, WeatherData } from "@/lib/types";
 import { getProvider } from "@/providers/registry";
 import type { CameraRegistry } from "@/services/CameraRegistry";
 import { section } from "@/services/section";

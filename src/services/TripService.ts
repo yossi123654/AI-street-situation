@@ -92,7 +92,7 @@ export function etaOffsetAt(route: Route, cumulative: number[], distanceM: numbe
 export function assessTrip(
   report: Pick<
     TripReport,
-    "route" | "weatherAlong" | "trafficAlong" | "incidents" | "stops" | "destinationParking"
+    "route" | "weatherAlong" | "trafficAlong" | "incidents" | "destinationParking"
   >,
 ): { missing: TripMissingCode[]; confidence: Confidence } {
   const missing: TripMissingCode[] = [];
@@ -100,7 +100,6 @@ export function assessTrip(
   if (report.weatherAlong.status !== "ok") missing.push("weather");
   if (report.trafficAlong.status !== "ok") missing.push("traffic");
   if (report.incidents.status !== "ok") missing.push("incidents");
-  if (report.stops.status !== "ok") missing.push("stops");
   if (report.destinationParking.status !== "ok") missing.push("parking");
   const hasTraffic = report.trafficAlong.status === "ok";
   const hasWeather = report.weatherAlong.status === "ok";
@@ -206,7 +205,6 @@ export class TripService {
         weatherAlong: { status: "unavailable", reason: "no_data" } as const,
         trafficAlong: { status: "unavailable", reason: "no_data" } as const,
         incidents: { status: "unavailable", reason: "no_data" } as const,
-        stops: { status: "unavailable", reason: "no_data" } as const,
         destinationParking: { status: "unavailable", reason: "no_data" } as const,
         cameras: { status: "unavailable", reason: "no_data" } as const,
       };
@@ -238,16 +236,12 @@ export class TripService {
       this.parking.find(to, getConfig().PARKING_SEARCH_RADIUS_M),
       this.camerasAlong(r, cumulative),
     ]);
-    const stops: Section<TripStop[]> = getProvider("stops")
-      ? { status: "unavailable", reason: "no_data" }
-      : { status: "unavailable", reason: "not_configured" };
 
     const base = {
       route,
       weatherAlong,
       trafficAlong,
       incidents,
-      stops,
       destinationParking,
       cameras,
     };
