@@ -55,6 +55,12 @@ street.example.org {
 Set `TRUST_PROXY=true` only when the app is reachable **only** through that
 proxy.
 
+## Behind an outbound proxy
+
+If the server reaches the internet through a proxy, set
+`NODE_USE_ENV_PROXY=1` (Node.js 22.21 or newer) so that `fetch` honours
+`HTTPS_PROXY`.
+
 ## Checklist before sharing a public link
 
 The default sources are free public services run by volunteers and small

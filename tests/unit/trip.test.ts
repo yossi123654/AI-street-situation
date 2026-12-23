@@ -10,7 +10,7 @@ import {
   sampleIndexes,
   thinLine,
 } from "@/lib/routeGeometry";
-import type { Camera, Route, TripReport } from "@/lib/types";
+import type { Camera, Route, Section, TripReport, TripStop } from "@/lib/types";
 import { getProvider } from "@/providers/registry";
 import { majorSteps, osrm, stepLabel } from "@/providers/routing/osrm";
 import { stepsFromInstructions, tomtomRouting } from "@/providers/routing/tomtom";
@@ -19,7 +19,7 @@ import { nearestHourIndex, openMeteo } from "@/providers/weather/openMeteo";
 import type { CameraRegistry } from "@/services/CameraRegistry";
 import { collapseToSettlement } from "@/services/LocationService";
 import { ParkingService } from "@/services/ParkingService";
-import { buildTripFacts } from "@/services/SituationSummaryService";
+import { SituationSummaryService, buildTripFacts } from "@/services/SituationSummaryService";
 import { TripService, assessTrip, etaOffsetAt, roadAt, spreadEvenly } from "@/services/TripService";
 import { jsonResponse, mockFetch, withEnv } from "./helpers";
 
@@ -400,7 +400,6 @@ describe("TripService helpers", () => {
         weatherAlong: ok,
         trafficAlong: ok,
         incidents: ok,
-        stops: ok,
         destinationParking: ok,
       }),
     ).toEqual({ missing: ["route"], confidence: "low" });
@@ -410,17 +409,15 @@ describe("TripService helpers", () => {
         weatherAlong: ok,
         trafficAlong: off,
         incidents: off,
-        stops: off,
         destinationParking: ok,
       }),
-    ).toEqual({ missing: ["traffic", "incidents", "stops"], confidence: "medium" });
+    ).toEqual({ missing: ["traffic", "incidents"], confidence: "medium" });
     expect(
       assessTrip({
         route: ok,
         weatherAlong: ok,
         trafficAlong: ok,
         incidents: ok,
-        stops: ok,
         destinationParking: ok,
       }).confidence,
     ).toBe("high");
@@ -521,27 +518,27 @@ describe("trip facts and parsing", () => {
       weatherAlong: { status: "unavailable", reason: "error" },
       trafficAlong: { status: "unavailable", reason: "not_configured" },
       incidents: { status: "unavailable", reason: "not_configured" },
-      stops: {
-        status: "ok",
-        freshness: "unknown",
-        sources: [],
-        data: [
-          {
-            id: "s",
-            kind: "fuel",
-            lat: 0,
-            lon: 0,
-            distanceAlongM: 12_000,
-            detourM: 10,
-            facilities: ["toilets"],
-          },
-        ],
-      },
       destinationParking: { status: "unavailable", reason: "error" },
       missing: ["weather", "traffic", "incidents", "parking"],
       confidence: "low",
     } as unknown as TripReport;
-    const facts = buildTripFacts(report);
+    const stops = {
+      status: "ok",
+      freshness: "unknown",
+      sources: [],
+      data: [
+        {
+          id: "s",
+          kind: "fuel",
+          lat: 0,
+          lon: 0,
+          distanceAlongM: 12_000,
+          detourM: 10,
+          facilities: ["toilets"],
+        },
+      ],
+    } as unknown as Section<TripStop[]>;
+    const facts = buildTripFacts(report, stops);
     expect(facts.route).toMatchObject({
       distanceKm: 66.1,
       travelTimeMinutes: 59,
@@ -836,5 +833,60 @@ describe("cameras along the route", () => {
     expect(early!.etaOffsetS).toBeLessThan(1000);
     // Cameras never count as "missing" trip data.
     expect(report.missing).not.toContain("cameras");
+  });
+});
+
+describe("trip briefing", () => {
+  const report = {
+    from: { lat: 31, lon: 35 },
+    to: { lat: 31.3, lon: 35 },
+    route: { status: "unavailable", reason: "no_data" },
+    weatherAlong: { status: "unavailable", reason: "error" },
+    trafficAlong: { status: "unavailable", reason: "not_configured" },
+    incidents: { status: "unavailable", reason: "not_configured" },
+    destinationParking: { status: "unavailable", reason: "error" },
+    missing: [],
+  } as unknown as TripReport;
+
+  /** Runs the briefing with the given stops lookup and returns the facts sent to the AI. */
+  async function factsWith(stops: () => Promise<Section<TripStop[]>>) {
+    restore = withEnv({ OLLAMA_URL: "http://ollama.local:11434" });
+    let prompt = "";
+    mockFetch(async (_url, init) => {
+      prompt = JSON.parse(String(init?.body)).messages[1].content;
+      return jsonResponse({ message: { content: "ok" } });
+    });
+    const summary = new SituationSummaryService(
+      {} as never,
+      {} as never,
+      {} as never,
+      undefined,
+      { plan: async () => report, stops } as unknown as TripService,
+      { reverse: async () => null } as never,
+    );
+    const pending = summary.summarizeTrip(report.from, report.to, "en");
+    await vi.advanceTimersByTimeAsync(5_000);
+    await pending;
+    return prompt;
+  }
+
+  afterEach(() => vi.useRealTimers());
+
+  it("tells the AI about places to stop", async () => {
+    vi.useFakeTimers();
+    const stop = { kind: "fuel", name: "Paz", distanceAlongM: 12_000, facilities: ["toilets"] };
+    const prompt = await factsWith(async () => ({
+      status: "ok",
+      data: [stop as unknown as TripStop],
+      freshness: "unknown",
+      sources: [],
+    }));
+    expect(prompt).toContain('"name": "Paz"');
+  });
+
+  it("does not wait for a slow stops source", async () => {
+    vi.useFakeTimers();
+    const prompt = await factsWith(() => new Promise(() => undefined));
+    expect(prompt).toMatch(/"placesToStop": \{\s+"missing": "error"/);
   });
 });

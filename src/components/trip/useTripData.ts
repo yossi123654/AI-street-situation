@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { SummaryState } from "@/components/SummaryCard";
-import type { TripEndpoint } from "@/components/TripSearch";
+import type { TripEndpoint } from "@/components/trip/TripSearch";
 import { ApiRequestError, apiGet } from "@/lib/apiClient";
 import type { AiSummary, Locale, Section, TripReport, TripStop } from "@/lib/types";
 

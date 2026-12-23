@@ -29,6 +29,17 @@ export function thinPhotos(photos: StreetPhoto[], max = MAX_RESULTS): StreetPhot
   return kept;
 }
 
+/** What the browser may see: everything except the upstream image URLs. */
+function toPublicPhoto(photo: ProviderPhoto, distanceM: number): StreetPhoto {
+  const view: StreetPhoto & Partial<ProviderPhoto> = {
+    ...photo,
+    distanceM: Math.round(distanceM),
+  };
+  delete view.thumbUrl;
+  delete view.largeUrl;
+  return view;
+}
+
 /**
  * Published photos near a point (street-level imagery and geotagged photos).
  * The browser only ever gets photo metadata and ids; image bytes are fetched
@@ -71,10 +82,7 @@ export class PhotoService {
         const distanceM = haversineMeters(point, photo);
         if (distanceM > radiusM) continue;
         this.known.set(photo.id, photo, KNOWN_TTL_MS);
-        const { thumbUrl, largeUrl, ...rest } = photo;
-        void thumbUrl;
-        void largeUrl;
-        all.push({ ...rest, distanceM: Math.round(distanceM) });
+        all.push(toPublicPhoto(photo, distanceM));
         used = true;
       }
       if (used) {

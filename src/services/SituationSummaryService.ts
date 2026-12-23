@@ -10,6 +10,7 @@ import type {
   Section,
   SituationReport,
   TripReport,
+  TripStop,
   VisionAnalysis,
 } from "@/lib/types";
 import { getProvider } from "@/providers/registry";
@@ -117,8 +118,10 @@ export function buildSummaryFacts(
   };
 }
 
-/** Compact facts for the trip briefing. */
-export function buildTripFacts(report: TripReport) {
+const STOPS_WAIT_MS = 5_000;
+
+/** Compact facts for the trip briefing. Stops are looked up apart from the report. */
+export function buildTripFacts(report: TripReport, stops: Section<TripStop[]>) {
   const r = report.route;
   const route =
     r.status === "ok"
@@ -140,7 +143,6 @@ export function buildTripFacts(report: TripReport) {
   const t = report.trafficAlong;
   const w = report.weatherAlong;
   const i = report.incidents;
-  const s = report.stops;
   const p = report.destinationParking;
   return {
     from: report.from.label ?? `${report.from.lat}, ${report.from.lon}`,
@@ -198,10 +200,10 @@ export function buildTripFacts(report: TripReport) {
           }))
         : { missing: w.reason },
     placesToStop:
-      s.status === "ok"
+      stops.status === "ok"
         ? {
-            count: s.data.length,
-            examples: s.data
+            count: stops.data.length,
+            examples: stops.data
               .filter((x) => x.kind !== "charging")
               .filter((_, idx, arr) => idx % Math.max(1, Math.floor(arr.length / 5)) === 0)
               .slice(0, 5)
@@ -212,7 +214,7 @@ export function buildTripFacts(report: TripReport) {
                 facilities: x.facilities,
               })),
           }
-        : { missing: s.reason },
+        : { missing: stops.reason },
     parkingAtDestination:
       p.status === "ok"
         ? {
@@ -280,7 +282,11 @@ export class SituationSummaryService {
         "car",
         departAt,
       );
-      const facts = buildTripFacts(report);
+      const stops = await this.stopsWithin(
+        STOPS_WAIT_MS,
+        this.trip!.stops(from, to, locale, "car", departAt),
+      );
+      const facts = buildTripFacts(report, stops);
       const text = await provider.instance.complete({
         system: tripSummarySystemPrompt(locale),
         prompt: `Facts (JSON):\n${JSON.stringify(facts, null, 2)}\n\nWrite the trip briefing.`,
@@ -291,6 +297,21 @@ export class SituationSummaryService {
         generatedAt: new Date().toISOString(),
         cameraAnalyses: [],
       };
+    });
+  }
+
+  /** Stops can be slow outside the prebuilt extracts; the briefing does not wait for long. */
+  private stopsWithin(
+    ms: number,
+    stops: Promise<Section<TripStop[]>>,
+  ): Promise<Section<TripStop[]>> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve({ status: "unavailable", reason: "error" }), ms);
+      const done = (result: Section<TripStop[]>) => {
+        clearTimeout(timer);
+        resolve(result);
+      };
+      stops.then(done, () => done({ status: "unavailable", reason: "error" }));
     });
   }
 

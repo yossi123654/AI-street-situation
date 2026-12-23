@@ -208,10 +208,9 @@ default and the UI says so.
 ### Prebuilt OpenStreetMap extract (default inside Israel)
 
 - `data/osm/il.json.gz`: car parks, fuel stations, EV chargers, rest areas
-  and motorway services in Israel and the Palestinian territories (the bbox
-  of the Geofabrik / openstreetmap.fr extract), with only the tags the app
-  reads: 15,751 features in 246 KB on 2026-10-22 (13,937 car parks, 1,503
-  fuel stations, 192 EV chargers, 118 rest areas and services). Built with
+  and motorway services in Israel and the Palestinian territories (the outline
+  of the Geofabrik extract), with only the tags the app reads. About 15,600
+  features in 250 KB, most of them car parks. Built with
   `npm run osm:extract` from the `.osm.pbf` extract using `osmium`, and
   refreshed weekly by a GitHub Actions workflow that opens a pull request.
 - Parking and "stops along the route" queries that fall entirely inside the

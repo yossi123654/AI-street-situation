@@ -40,3 +40,8 @@ export function parseLatLon(input: string): LatLon | null {
 export function roundCoord(value: number, decimals = 4): string {
   return value.toFixed(decimals);
 }
+
+/** Rounds a point to ~1 km: all the home page needs to know about where someone is. */
+export function roundToArea(point: LatLon): LatLon {
+  return { lat: Math.round(point.lat * 100) / 100, lon: Math.round(point.lon * 100) / 100 };
+}

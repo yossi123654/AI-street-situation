@@ -22,7 +22,6 @@ import type {
   RouteTrafficSample,
   RouteTrafficSection,
   Section,
-  SourceInfo,
   TravelMode,
   TripCamera,
   TripMissingCode,
@@ -32,6 +31,7 @@ import type {
 import { getProvider, getProviders } from "@/providers/registry";
 import { CameraRegistry, toCameraView } from "@/services/CameraRegistry";
 import type { ParkingService } from "@/services/ParkingService";
+import { section, uniqueSources } from "@/services/section";
 
 const MINUTE = 60_000;
 /** Weather samples: one every 10 km, at most 12. */
@@ -49,31 +49,6 @@ const CAMERA_CORRIDOR_M = 300;
 const CAMERA_MAX = 40;
 
 type Endpoint = LatLon & { label?: string };
-
-function uniqueSources(sources: SourceInfo[]): SourceInfo[] {
-  const seen = new Map<string, SourceInfo>();
-  for (const s of sources) if (!seen.has(s.providerId)) seen.set(s.providerId, s);
-  return [...seen.values()];
-}
-
-async function section<T>(
-  kind: string,
-  available: boolean,
-  load: () => Promise<{ data: T; freshness: Freshness; sources: SourceInfo[] } | null>,
-): Promise<Section<T>> {
-  if (!available) return { status: "unavailable", reason: "not_configured" };
-  try {
-    const result = await load();
-    return result ? { status: "ok", ...result } : { status: "unavailable", reason: "no_data" };
-  } catch (error) {
-    console.warn(`[trip] ${kind} failed:`, error);
-    return {
-      status: "unavailable",
-      reason: "error",
-      message: error instanceof Error ? error.message : String(error),
-    };
-  }
-}
 
 /** Up to `max` items picked evenly from an ordered list, always keeping the first and last. */
 export function spreadEvenly<T>(items: T[], max: number): T[] {
@@ -117,7 +92,7 @@ export function etaOffsetAt(route: Route, cumulative: number[], distanceM: numbe
 export function assessTrip(
   report: Pick<
     TripReport,
-    "route" | "weatherAlong" | "trafficAlong" | "incidents" | "stops" | "destinationParking"
+    "route" | "weatherAlong" | "trafficAlong" | "incidents" | "destinationParking"
   >,
 ): { missing: TripMissingCode[]; confidence: Confidence } {
   const missing: TripMissingCode[] = [];
@@ -125,7 +100,6 @@ export function assessTrip(
   if (report.weatherAlong.status !== "ok") missing.push("weather");
   if (report.trafficAlong.status !== "ok") missing.push("traffic");
   if (report.incidents.status !== "ok") missing.push("incidents");
-  if (report.stops.status !== "ok") missing.push("stops");
   if (report.destinationParking.status !== "ok") missing.push("parking");
   const hasTraffic = report.trafficAlong.status === "ok";
   const hasWeather = report.weatherAlong.status === "ok";
@@ -210,7 +184,7 @@ export class TripService {
     const departureIsNow = !departAt;
     const departureTime = departAt ?? new Date();
     const routing = getProvider("routing");
-    const route = await section<Route>("route", Boolean(routing), async () => {
+    const route = await section<Route>("trip route", Boolean(routing), async () => {
       // Traffic-aware routes change quickly; free-flow routes can be cached longer.
       const data = await this.routeCache.getOrSet(
         `${routing!.def.id}:${key}`,
@@ -231,7 +205,6 @@ export class TripService {
         weatherAlong: { status: "unavailable", reason: "no_data" } as const,
         trafficAlong: { status: "unavailable", reason: "no_data" } as const,
         incidents: { status: "unavailable", reason: "no_data" } as const,
-        stops: { status: "unavailable", reason: "no_data" } as const,
         destinationParking: { status: "unavailable", reason: "no_data" } as const,
         cameras: { status: "unavailable", reason: "no_data" } as const,
       };
@@ -263,16 +236,12 @@ export class TripService {
       this.parking.find(to, getConfig().PARKING_SEARCH_RADIUS_M),
       this.camerasAlong(r, cumulative),
     ]);
-    const stops: Section<TripStop[]> = getProvider("stops")
-      ? { status: "unavailable", reason: "no_data" }
-      : { status: "unavailable", reason: "not_configured" };
 
     const base = {
       route,
       weatherAlong,
       trafficAlong,
       incidents,
-      stops,
       destinationParking,
       cameras,
     };
@@ -290,7 +259,7 @@ export class TripService {
 
   /** Cameras within a short distance of the route line, ordered along it. */
   private camerasAlong(route: Route, cumulative: number[]) {
-    return section<TripCamera[]>("cameras", true, async () => {
+    return section<TripCamera[]>("trip cameras", true, async () => {
       const line = route.geometry;
       const { cameras } = await this.cameraRegistry.listAll(lineBounds(line, CAMERA_CORRIDOR_M));
       const near = cameras.flatMap((camera) => {
@@ -346,7 +315,7 @@ export class TripService {
   ) {
     const weather = getProvider("weather");
     const supported = Boolean(weather?.instance.forecastAt);
-    return section<RoutePointWeather[]>("weather", supported, async () => {
+    return section<RoutePointWeather[]>("trip weather", supported, async () => {
       const indexes = sampleIndexes(cumulative, { everyM: WEATHER_EVERY_M, max: WEATHER_MAX });
       const samples = indexes.map(pointAt);
       const forecasts = await weather!.instance.forecastAt!(
@@ -416,7 +385,7 @@ export class TripService {
       });
     }
     return section<{ sections: RouteTrafficSection[]; samples: RouteTrafficSample[] }>(
-      "traffic",
+      "trip traffic",
       available,
       async () => {
         if (route.trafficAware) {
@@ -479,7 +448,7 @@ export class TripService {
     departure: Date,
   ) {
     const providers = getProviders("incidents");
-    return section<Incident[]>("incidents", providers.length > 0, async () => {
+    return section<Incident[]>("trip incidents", providers.length > 0, async () => {
       const indexes = sampleIndexes(cumulative, {
         everyM: INCIDENT_SAMPLE_RADIUS_M * 1.5,
         max: INCIDENT_SAMPLE_MAX,
@@ -546,7 +515,7 @@ export class TripService {
     const route = report.route.data;
     const key = `${roundCoord(from.lat, 3)},${roundCoord(from.lon, 3)}:${roundCoord(to.lat, 3)},${roundCoord(to.lon, 3)}:${mode}`;
     const provider = getProvider("stops");
-    return section<TripStop[]>("stops", Boolean(provider), async () => {
+    return section<TripStop[]>("trip stops", Boolean(provider), async () => {
       const data = await this.stopsCache.getOrSet(
         `${provider!.def.id}:${key}`,
         24 * 60 * MINUTE,

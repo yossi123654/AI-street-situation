@@ -31,12 +31,6 @@
     "cameraLink": "Camera (external link only)",
     "parking": "Parking"
   },
-  "empty": {
-    "title": "Choose a place to get a situation report",
-    "body": "Search for a street or address, or click on the map. You will see traffic, incidents and weather from the configured sources, plus nearby public cameras where their terms allow it.",
-    "tripTitle": "Plan a trip to see the road ahead",
-    "tripBody": "Enter where you are leaving from and where you are going. You will get the route and travel time, traffic and incidents on the way, the weather along the route for when you will be there, places to stop, and parking at the destination."
-  },
   "report": {
     "loading": "Collecting data from sources…",
     "error": "Could not build the situation report. Please try again.",
@@ -75,7 +69,6 @@
   },
   "summary": {
     "title": "Summary",
-    "aiTitle": "AI summary",
     "generating": "Writing an AI summary from the collected data…",
     "notConfigured": "AI summary is off: no AI provider is configured on this server.",
     "notConfiguredHint": "Set OLLAMA_URL (local, free) or ANTHROPIC_API_KEY to enable it.",
@@ -91,7 +84,6 @@
     "wind": "Wind",
     "precipitation": "Precipitation",
     "visibility": "Visibility",
-    "cloudCover": "Cloud cover",
     "overview": "Weather: {temp}, {condition}"
   },
   "wmo": {
@@ -162,7 +154,6 @@
     "openSource": "Open at source",
     "imageAlt": "Current image from camera {name}",
     "imageError": "The camera image is unavailable right now.",
-    "imageTime": "Image time: {time}",
     "imageTimeUnknown": "Image time unknown",
     "refreshEvery": "Refreshes every {interval}",
     "operator": "Operator: {name}",
@@ -197,9 +188,7 @@
       "traffic": "Traffic camera",
       "scenic": "Scenic camera",
       "public": "Public camera"
-    },
-    "select": "Show this camera",
-    "selected": "Showing"
+    }
   },
   "sources": {
     "title": "Sources and attribution",
@@ -255,9 +244,7 @@
       "unknown": "Fee unknown"
     },
     "access": {
-      "public": "Public",
-      "customers": "Customers only",
-      "unknown": "Access unknown"
+      "customers": "Customers only"
     },
     "filter": {
       "label": "Filter parking",
@@ -350,17 +337,11 @@
     "parkingTitle": "Parking at the destination",
     "summaryTitle": "Trip briefing",
     "generating": "Writing a trip briefing from the collected data…",
-    "glance": {
-      "route": "{distance} · {duration}",
-      "weather": "Weather: {min}° to {max}°",
-      "stops": "Stops: {count} on the way"
-    },
     "missing": {
       "route": "No route",
       "weather": "No weather along the route",
       "traffic": "No live traffic",
       "incidents": "No incident data",
-      "stops": "No stops data",
       "parking": "No parking data at the destination"
     },
     "examples": "Try:",
@@ -386,7 +367,9 @@
     "camerasNone": "No public cameras with known terms along this route yet.",
     "camerasAdd": "Know one? Add it to the registry",
     "cameraIn": "in {time}",
-    "cameraAtStart": "at the start"
+    "cameraAtStart": "at the start",
+    "emptyTitle": "Plan a trip to see the road ahead",
+    "emptyBody": "Enter where you are leaving from and where you are going. You will get the route and travel time, traffic and incidents on the way, the weather along the route for when you will be there, places to stop, and parking at the destination."
   },
   "photos": {
     "title": "What it looks like here",

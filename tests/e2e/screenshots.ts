@@ -1,26 +1,14 @@
-import type { Page } from "@playwright/test";
+import type { Locator } from "@playwright/test";
+import sharp from "sharp";
 
 /**
- * Saves README screenshots when SCREENSHOTS=1 (npm run screenshots).
- * `tall` temporarily enlarges the viewport instead of a full-page capture,
- * which would misplace the sticky map.
+ * Saves a card as a README screenshot when SCREENSHOTS=1. Only for cards that
+ * need an API key; everything else is captured with real data by
+ * scripts/screenshots.mjs.
  */
-export async function snap(
-  page: Page,
-  name: string,
-  options: { tall?: number; fullPage?: boolean } = {},
-) {
+export async function snapCard(card: Locator, name: string) {
   if (process.env.SCREENSHOTS !== "1") return;
-  // Let map fly-to animations and tile fades finish.
-  await page.waitForTimeout(1200);
-  const original = page.viewportSize();
-  if (options.tall && original) {
-    await page.setViewportSize({ width: original.width, height: options.tall });
-    await page.waitForTimeout(400);
-  }
-  await page.screenshot({
-    path: `docs/screenshots/${name}.png`,
-    fullPage: options.fullPage ?? false,
-  });
-  if (options.tall && original) await page.setViewportSize(original);
+  await sharp(await card.screenshot())
+    .webp({ quality: 88 })
+    .toFile(`docs/screenshots/${name}.webp`);
 }
