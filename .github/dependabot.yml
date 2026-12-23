@@ -1,15 +1,36 @@
+# Minor and patch updates arrive as one pull request per ecosystem.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
+      interval: monthly
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Majors that need the rest of the toolchain to catch up first:
+      # typescript-eslint does not support TypeScript 7 yet, and the plugins
+      # in eslint-config-next do not support ESLint 10.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      - dependency-name: eslint
+        update-types: ["version-update:semver-major"]
+      # Follows the Node.js version in the Dockerfile and CI.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: monthly
+    ignore:
+      # Stay on a Node.js LTS release; move to the next one by hand.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
